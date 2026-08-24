@@ -1,98 +1,24 @@
-function path = greedyBestFirstSearch(start_pos, end_pos, obstacles, grid, gridStep)
-    for row = 1:size(grid, 1)
-        for col = 1:size(grid, 2)
-            coords = matrix_coordinates(row, col, gridStep);
-            obs = findClosestObstacle(coords(1,:), obstacles);
-            distance_to_obs = pdist([coords(1,1),coords(1,2); obs(1),obs(2)], 'euclidean');
-            if distance_to_obs < 15
-                grid(row, col) = 10;
-            elseif distance_to_obs < 25
-                grid(row, col) = 5; % Set the value at each position
-            else
-                grid(row, col) = 1; % Set the value at each position
-            end
-        end
-    end
+function [path, info] = greedyBestFirstSearch(start_pos, end_pos, obstacles, grid, gridStep, origin)
+%GREEDYBESTFIRSTSEARCH Greedy best-first search over an occupancy grid.
+%
+%   path = greedyBestFirstSearch(start_pos, end_pos, obstacles, grid, gridStep)
+%   [path, info] = greedyBestFirstSearch(..., origin)
+%
+%   Expands purely by the heuristic, ignoring cost so far. Fast, and not
+%   optimal by design -- that is the point of the algorithm, and the one
+%   search here whose sub-optimality is intentional rather than a bug.
+%
+%   Now 8-connected with an octile heuristic. The original paired
+%   4-connected moves with a Euclidean heuristic computed via pdist,
+%   pulling in the Statistics Toolbox to measure the distance between two
+%   points.
+%
+%   See also GRIDSEARCH.
 
-    startX = round(start_pos(1) / gridStep);
-    startY = round(start_pos(2) / gridStep);
-    
-    if grid(startX, startY) > 1
-        fprintf('Start position is within an obstacle. Value: %d\n', grid(startX, startY));
-    end
-    
-    goalX = round(end_pos(1) / gridStep);
-    goalY = round(end_pos(2) / gridStep);
-    
-    start = [startX, startY];
-    goal = [goalX, goalY];
-    
-    queue = PriorityQueue(); % Custom PriorityQueue class required
-    queue.insert(start, heuristic(start, goal));
-    
-    visited = false(size(grid));
-    visited(start(1), start(2)) = true;
-    
-    parent = zeros(size(grid));
-    foundGoal = false;
-    
-    while ~queue.isEmpty()
-        current = queue.pop();
-        
-        if current(1) == goal(1) && current(2) == goal(2)
-            foundGoal = true;
-            break;
-        end
-        
-        moves = [0, -1; 0, 1; -1, 0; 1, 0];
-        
-        for i = 1:size(moves, 1)
-            next = current + moves(i, :);
-            row = next(1);
-            col = next(2);
-            
-            if row >= 1 && row <= size(grid, 1) && col >= 1 && col <= size(grid, 2) && grid(row, col) == 1 && ~visited(row, col)
-                visited(row, col) = true;
-                parent(row, col) = sub2ind(size(grid), current(1), current(2));
-                priority = heuristic(next, goal);
-                queue.insert(next, priority);
-            end
-        end
-    end
-    
-    if foundGoal
-        path = [];
-        current = goal;
-        
-        while ~isequal(current, start)
-            path = [current; path];
-            index = parent(current(1), current(2));
-            current = [mod(index-1, size(grid, 1))+1, floor((index-1)/size(grid, 1))+1];
-        end
-        
-        path = [start; path];
-        indexes = sub2ind(size(grid), path(:, 1), path(:, 2));
-        
-        disp('Indexes of the cells in the path:');
-        disp(indexes);
-        
-        pathCoords = path(1:2:end, 1:2) * gridStep;
-        checkpoints = [pathCoords(:, 1), pathCoords(:, 2); end_pos(1), end_pos(2)];
-        
-        disp('Coordinates of the cells in the path:');
-        disp(checkpoints);
-        path = checkpoints;
-    else
-        disp('No path found.');
-        path = [];
-    end
-end
+    if nargin < 6, origin = [0 0]; end
 
-function coords = matrix_coordinates(row, col, gridStep)
-    coords = [(row-1) * gridStep, (col-1) * gridStep];
-end
+    opts = struct('useG', false, 'useH', true, 'metric', 'octile', ...
+                  'connectivity', 8, 'weighted', false, 'origin', origin);
 
-function h = heuristic(pos, goal)
-    % Calculate the Euclidean distance between the current position and the goal
-    h = pdist([pos; goal], 'euclidean');
+    [path, info] = gridSearch(start_pos, end_pos, obstacles, grid, gridStep, opts);
 end
