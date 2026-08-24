@@ -47,7 +47,7 @@ function results = formationSim(opts)
     % Reproducibility. The originals seeded nothing while randomising the
     % initial layout, the initial velocities and the PSO coefficients, so
     % no reported result could be reproduced.
-    rng(opts.seed);
+    seedRandom(opts.seed);
 
     %% ---- Model parameters ------------------------------------------------
     h          = 1;
@@ -152,6 +152,23 @@ function results = formationSim(opts)
 
         goalPoint = checkpoints(min(checkpoint_index, size(checkpoints,1)), :);
 
+        % --- Swarm-wide PSO best update, ONCE per iteration ---------------
+        % The originals ran this sweep inside the per-agent loop, so all n
+        % particles were re-evaluated n times per step. Worse, positions
+        % were written back at the bottom of that loop, so the sweep for
+        % agent 3 already saw agents 1-2 moved -- a Gauss-Seidel mix that
+        % made results depend on the order agents happened to be indexed.
+        if k >= opts.startIter && any(strcmp(opts.controller, {'pso', 'lapso'}))
+            [personal_best_values, personal_best_locs, ...
+             global_best_value, global_best_loc] = ...
+                updateBests(swarm, swarm_obs, goalPoint, ...
+                            personal_best_values, personal_best_locs, ...
+                            global_best_value, global_best_loc, ...
+                            goal_w, obs_w, opts, ...
+                            prev_speed, curr_vel_w, c1, c2, ...
+                            lookAheadSamples);
+        end
+
         % --- Per-agent controller ----------------------------------------
         for i = 1:n
 
@@ -194,23 +211,13 @@ function results = formationSim(opts)
                 switch opts.controller
                     case 'classical'
                         speed(i,:) = speed(i,:) + ...
-                            classicalGuidance(swarm(i,:), goalPoint, centroid, ...
-                                              swarm_obs, am, bm, a0, b0, bf, af, i);
+                            classicalGuidance(goalPoint, centroid, am, bm);
                         [speed(i,:), avoid_directions(i)] = ...
                             applyAvoidance(speed(i,:), swarm(i,:), goalPoint, ...
                                            swarm_obs, avoid_directions(i), ...
                                            a0, b0, bf, af);
 
                     case {'pso', 'lapso'}
-                        [personal_best_values, personal_best_locs, ...
-                         global_best_value, global_best_loc] = ...
-                            updateBests(swarm, swarm_obs, goalPoint, ...
-                                        personal_best_values, personal_best_locs, ...
-                                        global_best_value, global_best_loc, ...
-                                        goal_w, obs_w, opts, ...
-                                        prev_speed, curr_vel_w, c1, c2, ...
-                                        lookAheadSamples);
-
                         % Stochastic coefficients restored. Every original
                         % PSO file had these commented out, leaving a
                         % deterministic damped linear system with no
@@ -373,6 +380,18 @@ end
 
 %% ========================= helpers =====================================
 
+function seedRandom(seed)
+%SEEDRANDOM Seed the RNG portably.
+%   rng() is missing from older Octave, where the generators are seeded
+%   through rand('state', ...) / randn('state', ...) instead.
+    try
+        rng(seed);
+    catch
+        rand('state', seed);   %#ok<RAND>
+        randn('state', seed);  %#ok<RAND>
+    end
+end
+
 function opts = applyDefaults(opts)
     d = struct( ...
         'obstacles',     'circles', ...
@@ -498,9 +517,11 @@ function tf = linkIsJammed(pi_, pj, opts, b0)
     end
 end
 
-function f = classicalGuidance(pos, goalPoint, centroid, swarm_obs, ...
-                               am, bm, a0, b0, bf, af, i) %#ok<INUSD>
-%CLASSICALGUIDANCE Attraction toward the current goal.
+function f = classicalGuidance(goalPoint, centroid, am, bm)
+%CLASSICALGUIDANCE Attraction of the swarm centroid toward the current goal.
+%
+%   Driving from the CENTROID rather than each agent's own position keeps
+%   the formation together while it travels.
     dirVec = goalPoint - centroid;
     dist   = norm(dirVec);
 
