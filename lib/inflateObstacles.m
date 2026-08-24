@@ -55,7 +55,7 @@ function grid = inflateObstacles(gridSize, obstacles, gridStep, opts)
     for r = 1:nRows
         % Squared distance from every cell in this row to every obstacle.
         dx2 = (xs(r) - obsX).^2;              % 1-by-N
-        d2  = min(bsxfun(@plus, dx2, (ys - obsY).^2), [], 2);   % nCols-by-1
+        d2  = min(dx2 + (ys - obsY).^2, [], 2);   % nCols-by-1
 
         rowCost = ones(nCols, 1);
         rowCost(d2 < soft2) = opts.nearCost;

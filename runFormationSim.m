@@ -65,9 +65,10 @@ end
 function fn = plannerFunctionName(alg)
 %PLANNERFUNCTIONNAME Map a benchmark algorithm name to its function.
 %
-%   strcmp, not ==. Comparing char arrays with == is element-wise and
-%   errors outright when the two names differ in length, which is exactly
-%   what the original did once its string array collapsed under Octave.
+%   Accepts a string scalar or a char row vector. Matching is done with a
+%   switch on lower(alg) rather than ==, which on char arrays is an
+%   element-wise comparison that errors outright when the two names differ
+%   in length.
 
     alg = char(alg);
 

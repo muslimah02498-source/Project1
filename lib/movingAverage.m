@@ -9,9 +9,9 @@ function y = movingAverage(x, span)
 %   the output has the same length as the input and is not biased toward
 %   zero.
 %
-%   smooth() is Curve Fitting Toolbox only -- absent from base MATLAB and
-%   from Octave -- so the original scripts would not run anywhere without
-%   that licence.
+%   Kept deliberately: smooth() belongs to the Curve Fitting Toolbox, not
+%   to base MATLAB, so the original scripts failed outright for anyone
+%   without that licence. This has no toolbox dependency.
 %
 %   Note on how the original used it: `Jn = smooth(Jn)` was called once
 %   per agent per iteration on the whole growing history, so early samples

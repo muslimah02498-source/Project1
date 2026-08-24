@@ -4,7 +4,7 @@ MATLAB/Octave implementation of communication-aware UAV swarm formation
 control with jamming avoidance, a grid path-planning library, and a
 benchmark pipeline that produces the results tables and radar figures.
 
-Everything runs in **both MATLAB and GNU Octave** — no toolboxes required.
+Targets **MATLAB**, and uses **no toolboxes** — base MATLAB only.
 
 ## Quick start
 
@@ -18,9 +18,11 @@ runPlannerDemo('aStar');    % plan a path and plot it
 Run the test suite first if you are picking this up cold:
 
 ```
-octave --no-gui --eval "cd tests; run_all_tests"
 matlab -batch "cd tests; run_all_tests"
 ```
+
+It returns a non-zero exit code if anything fails, so it drops straight
+into CI.
 
 ## Reproducing the benchmark
 
@@ -46,7 +48,7 @@ environment geometry) under `results/`. `compute_and_plot_radar` writes
 | `runPlannerDemo.m`, `run_*.m` | Demo drivers. |
 | `runFormationSim.m` | Benchmark adapter over `formationSim`. |
 | `run_all_experiments.m`, `compute_and_plot_radar.m`, `radarChart.m` | Benchmark pipeline. |
-| `lib/` | Shared helpers (transforms, geometry, metrics, CSV I/O). |
+| `lib/` | Shared helpers (transforms, geometry, metrics, smoothing). |
 | `tests/` | Test suite. |
 | `results/baseline/` | The original CSVs, kept for comparison. |
 
@@ -103,6 +105,14 @@ The changes that move numbers:
   the CSVs.
 - **`ExecTime` was a rendering benchmark**, with per-frame `drawnow` and a
   discarded `smooth()` call inside the timed region.
+
+## Toolbox dependencies
+
+There are none, and that is deliberate. The originals called `smooth`
+(Curve Fitting Toolbox) and `pdist` (Statistics and Machine Learning
+Toolbox) — `pdist` only ever to measure the distance between two points,
+where `norm` does the job. Both are gone: smoothing is `lib/movingAverage.m`.
+So this runs on a bare MATLAB install.
 
 Bugs fixed that were preventing execution entirely: all six planner
 drivers crashed on `grid on` (a variable named `grid` suppresses command

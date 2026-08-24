@@ -16,8 +16,6 @@ function figHandle = radarChart(dataMatrix, seriesNames, axisLabels, chartTitle,
 %     * BackgroundColor took a 4-element RGBA value. Text objects accept
 %       an RGB triplet only, so this threw on the first scale label and NO
 %       radar figure could be produced at all.
-%     * gobjects does not exist in Octave; a numeric handle array works in
-%       both.
 %     * with one series, lines(1) returned the same blue every time, so
 %       all six per-algorithm charts were identically coloured and could
 %       not be cross-referenced against the overlay. Callers can now pass
@@ -84,7 +82,7 @@ function figHandle = radarChart(dataMatrix, seriesNames, axisLabels, chartTitle,
     end
 
     % --- Series ---
-    legendHandles = zeros(numSeries, 1);
+    legendHandles = gobjects(numSeries, 1);
 
     for s = 1:numSeries
         vals = dataMatrix(s, :);
@@ -112,7 +110,7 @@ function figHandle = radarChart(dataMatrix, seriesNames, axisLabels, chartTitle,
 
     title(chartTitle, 'FontSize', 13, 'Interpreter', 'none');
 
-    drawn = legendHandles > 0;
+    drawn = isgraphics(legendHandles);
     if any(drawn)
         legend(legendHandles(drawn), seriesNames(drawn), ...
                'Location', 'southoutside', 'Interpreter', 'none');

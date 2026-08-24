@@ -36,17 +36,19 @@ if ~exist(csvFile, 'file')
           '%s not found. Run run_all_experiments.m first.', csvFile);
 end
 
-[headers, data] = readCsvTable(csvFile);
-col = @(name) findColumn(headers, name);
+raw = readtable(csvFile, 'TextType', 'string');
 
-algorithms   = uniqueStable(data(:, col('Algorithm')));
-environments = uniqueStable(data(:, col('Environment')));
+requireColumns(raw, {'Algorithm','Environment','Success', ...
+                     'Iterations','ExecTime','AvgCommQuality','JamPoints'});
+
+algorithms   = unique(raw.Algorithm, 'stable');
+environments = unique(raw.Environment, 'stable');
 
 numAlgs = numel(algorithms);
 numEnvs = numel(environments);
 
 fprintf('Loaded %d rows: %d algorithms x %d environments\n', ...
-        size(data, 1), numAlgs, numEnvs);
+        height(raw), numAlgs, numEnvs);
 
 %% ---- Metric definitions ---------------------------------------------
 % Each metric is a function of one aggregated row-set, plus a flag for
@@ -61,42 +63,40 @@ lowerIsBetter = [true, false, true, true, false];
 normScores = nan(numAlgs, numel(metricNames), numEnvs);
 
 for e = 1:numEnvs
-    raw = nan(numAlgs, numel(metricNames));
+    cellRaw = nan(numAlgs, numel(metricNames));
 
     for a = 1:numAlgs
-        sel = selectRows(data, col('Algorithm'), algorithms{a}, ...
-                               col('Environment'), environments{e});
-        if isempty(sel)
+        cell_ = raw(raw.Algorithm == algorithms(a) & ...
+                    raw.Environment == environments(e), :);
+        if isempty(cell_)
             continue;
         end
 
-        successFlags = cell2mat(data(sel, col('Success')));
-        okRows = sel(successFlags == 1);
-
         % Reliability uses ALL runs of the cell, including failures --
         % that is the point of the axis.
-        raw(a, 5) = mean(successFlags);
+        cellRaw(a, 5) = mean(double(logical(cell_.Success)));
 
-        if isempty(okRows)
+        ok = cell_(logical(cell_.Success), :);
+        if isempty(ok)
             continue;   % the other four metrics need a successful run
         end
 
-        iters   = nanmeanCompat(cell2mat(data(okRows, col('Iterations'))));
-        commQ   = nanmeanCompat(cell2mat(data(okRows, col('AvgCommQuality'))));
-        jamPts  = nanmeanCompat(cell2mat(data(okRows, col('JamPoints'))));
-        execT   = nanmeanCompat(cell2mat(data(okRows, col('ExecTime'))));
+        iters  = mean(ok.Iterations,     'omitnan');
+        commQ  = mean(ok.AvgCommQuality, 'omitnan');
+        jamPts = mean(ok.JamPoints,      'omitnan');
+        execT  = mean(ok.ExecTime,       'omitnan');
 
-        raw(a, 1) = iters;
-        raw(a, 2) = commQ;
-        raw(a, 3) = jamPts;
+        cellRaw(a, 1) = iters;
+        cellRaw(a, 2) = commQ;
+        cellRaw(a, 3) = jamPts;
 
         if iters > 0
-            raw(a, 4) = execT / iters;   % seconds per iteration
+            cellRaw(a, 4) = execT / iters;   % seconds per iteration
         end
     end
 
     for m = 1:numel(metricNames)
-        colVals = raw(:, m);
+        colVals = cellRaw(:, m);
 
         colMin = min(colVals);
         colMax = max(colVals);
@@ -134,46 +134,33 @@ end
 % "ExecTime = 1" meant fastest and "JamPoints = 0" meant the most jam
 % points, while AvgCommQuality was correctly not inverted -- one file
 % mixing both conventions under indistinguishable headings.
-outHeaders = [{'Algorithm'}, metricNames];
-outData    = cell(numAlgs, numel(outHeaders));
-for a = 1:numAlgs
-    outData{a, 1} = algorithms{a};
-    for m = 1:numel(metricNames)
-        outData{a, m+1} = radarData(a, m);
-    end
-end
-writeCsvTable('radar_data.csv', outHeaders, outData);
+radarTable = array2table(radarData, 'VariableNames', metricNames);
+radarTable.Algorithm = algorithms;
+radarTable = radarTable(:, [end, 1:end-1]);   % Algorithm column first
+writetable(radarTable, 'radar_data.csv');
 fprintf('Saved normalised radar data to radar_data.csv\n');
 fprintf('(all columns are efficiency scores in [0,1]; 1 = best)\n\n');
 
-fprintf('%-26s', 'Algorithm');
-fprintf('%22s', axisLabels{:});
-fprintf('\n');
-for a = 1:numAlgs
-    fprintf('%-26s', algorithms{a});
-    fprintf('%22.4f', radarData(a, :));
-    fprintf('\n');
-end
-fprintf('\n');
+disp(radarTable);
 
 %% ---- Plot --------------------------------------------------------------
 if ~exist('figures', 'dir')
     mkdir('figures');
 end
 
-displayNames = strrep(algorithms, '_', ' ');
+displayNames = strrep(algorithms, "_", " ");
 palette = lines(numAlgs);
 
 for a = 1:numAlgs
     % Each algorithm keeps its overlay colour, so the individual charts
     % can be matched against the combined one.
-    f = radarChart(radarData(a, :), displayNames(a), axisLabels, ...
-                   sprintf('Performance Profile: %s', displayNames{a}), ...
+    f = radarChart(radarData(a, :), cellstr(displayNames(a)), axisLabels, ...
+                   sprintf('Performance Profile: %s', displayNames(a)), ...
                    palette(a, :));
-    saveFigure(f, fullfile('figures', sprintf('radar_%s.png', algorithms{a})));
+    saveFigure(f, fullfile('figures', sprintf('radar_%s.png', algorithms(a))));
 end
 
-f = radarChart(radarData, displayNames, axisLabels, ...
+f = radarChart(radarData, cellstr(displayNames), axisLabels, ...
                'Algorithm Performance Comparison (All Algorithms)', palette);
 saveFigure(f, fullfile('figures', 'radar_all.png'));
 
@@ -181,49 +168,27 @@ fprintf('Saved %d figures to figures/\n', numAlgs + 1);
 
 %% ======================== local functions =============================
 
-function idx = findColumn(headers, name)
-    idx = find(strcmp(headers, name), 1);
-    if isempty(idx)
+function requireColumns(t, names)
+%REQUIRECOLUMNS Fail early and clearly if the results file is stale.
+    missing = names(~ismember(names, t.Properties.VariableNames));
+    if ~isempty(missing)
         error('compute_and_plot_radar:missingColumn', ...
-              'results_all_runs.csv has no "%s" column. Re-run run_all_experiments.m.', name);
-    end
-end
-
-function out = uniqueStable(cellCol)
-    out = {};
-    for i = 1:numel(cellCol)
-        v = cellCol{i};
-        if ~any(strcmp(out, v))
-            out{end+1} = v;  %#ok<AGROW>
-        end
-    end
-end
-
-function idx = selectRows(data, c1, v1, c2, v2)
-    idx = [];
-    for i = 1:size(data, 1)
-        if strcmp(data{i, c1}, v1) && strcmp(data{i, c2}, v2)
-            idx(end+1) = i;  %#ok<AGROW>
-        end
-    end
-end
-
-function m = nanmeanCompat(v)
-    v = v(~isnan(v));
-    if isempty(v)
-        m = NaN;
-    else
-        m = mean(v);
+              ['results_all_runs.csv is missing: %s\n' ...
+               'Re-run run_all_experiments.m to regenerate it.'], ...
+              strjoin(missing, ', '));
     end
 end
 
 function saveFigure(f, filename)
-    % print, not exportgraphics: exportgraphics is R2020a+ and absent from
-    % Octave, while print works in both.
+    % exportgraphics gives tighter margins than print, but is R2020a+.
     try
+        exportgraphics(f, filename, 'Resolution', 150);
+    catch
+      try
         print(f, filename, '-dpng', '-r150');
-    catch err
+      catch err
         warning('compute_and_plot_radar:save', ...
                 'Could not save %s: %s', filename, err.message);
+      end
     end
 end

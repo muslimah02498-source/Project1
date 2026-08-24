@@ -25,7 +25,7 @@ function [closestCoordinates, closestDistance] = findClosestObstacle(targetCoord
     end
 
     % Vectorised: no loop over obstacles.
-    deltas    = bsxfun(@minus, swarm_obs, targetCoordinates(:)');
+    deltas    = swarm_obs - targetCoordinates(:)';
     distances = sqrt(sum(deltas.^2, 2));
 
     [closestDistance, closestIndex] = min(distances);

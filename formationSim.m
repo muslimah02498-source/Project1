@@ -46,8 +46,9 @@ function results = formationSim(opts)
 
     % Reproducibility. The originals seeded nothing while randomising the
     % initial layout, the initial velocities and the PSO coefficients, so
-    % no reported result could be reproduced.
-    seedRandom(opts.seed);
+    % no reported result could be reproduced. Pass a different opts.seed
+    % to get a different draw.
+    rng(opts.seed);
 
     %% ---- Model parameters ------------------------------------------------
     h          = 1;
@@ -379,18 +380,6 @@ function results = formationSim(opts)
 end
 
 %% ========================= helpers =====================================
-
-function seedRandom(seed)
-%SEEDRANDOM Seed the RNG portably.
-%   rng() is missing from older Octave, where the generators are seeded
-%   through rand('state', ...) / randn('state', ...) instead.
-    try
-        rng(seed);
-    catch
-        rand('state', seed);   %#ok<RAND>
-        randn('state', seed);  %#ok<RAND>
-    end
-end
 
 function opts = applyDefaults(opts)
     d = struct( ...

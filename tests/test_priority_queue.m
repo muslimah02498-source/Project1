@@ -32,8 +32,8 @@ function returnsPriority()
 end
 
 function randomOrder()
-    % A fixed pseudo-random permutation, so the test needs no RNG seeding
-    % and behaves identically in MATLAB and Octave.
+    % A fixed pseudo-random permutation, so the test is deterministic
+    % without depending on the global RNG state.
     n = 200;
     pri = mod((1:n)' * 97, 101) + mod((1:n)' * 13, 7) / 10;
 

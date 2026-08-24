@@ -15,12 +15,8 @@ clear; clc;
 addProjectPaths();
 
 %% ---- Configuration --------------------------------------------------
-% Cell array of char, NOT a ["..." "..."] string array. In Octave double
-% quotes produce char arrays, so the string-array literal used here
-% before collapsed into the single string
-% "a_stardijkstrabreadth_first_search..." with no error at all.
-algorithms = {'a_star', 'dijkstra', 'breadth_first_search', ...
-              'greedy_best_first_search', 'jump_point_search', 'theta_star'};
+algorithms = ["a_star", "dijkstra", "breadth_first_search", ...
+              "greedy_best_first_search", "jump_point_search", "theta_star"];
 
 % Repetitions per (algorithm, environment). The PSO controller is
 % genuinely stochastic again, so a single run per cell measures one draw
@@ -65,10 +61,13 @@ end
 numAlgs   = numel(algorithms);
 totalRuns = numAlgs * numEnvs * NUMRUNS;
 
-headers = {'Algorithm', 'Environment', 'Run', 'Seed', 'NumJamAreas', ...
-           'Iterations', 'ExecTime', 'AvgDistance', 'AvgCommQuality', ...
-           'JamPoints', 'Success', 'Outcome'};
-data = cell(totalRuns, numel(headers));
+allResults = table('Size', [totalRuns, 12], ...
+    'VariableTypes', {'string','string','double','double','double', ...
+                      'double','double','double','double','double', ...
+                      'logical','string'}, ...
+    'VariableNames', {'Algorithm','Environment','Run','Seed','NumJamAreas', ...
+                      'Iterations','ExecTime','AvgDistance','AvgCommQuality', ...
+                      'JamPoints','Success','Outcome'});
 
 runIdx = 1;
 for a = 1:numAlgs
@@ -77,10 +76,10 @@ for a = 1:numAlgs
             seed = BASE_SEED + 100*e + r;
 
             fprintf('--- Run %d/%d: %s | %s | rep %d ---\n', ...
-                    runIdx, totalRuns, algorithms{a}, environments(e).name, r);
+                    runIdx, totalRuns, algorithms(a), environments(e).name, r);
 
             try
-                res = runFormationSim(algorithms{a}, ...
+                res = runFormationSim(algorithms(a), ...
                                       environments(e).obs_centers, ...
                                       environments(e).obs_radii, ...
                                       showPlots, dest_pos, max_iter, seed);
@@ -88,79 +87,83 @@ for a = 1:numAlgs
                 % different failures; the CSV recorded both as all-NaN
                 % before, so a crash was indistinguishable from a timeout.
                 if res.success
-                    outcome = 'ok';
+                    outcome = "ok";
                 else
-                    outcome = res.reason;
+                    outcome = string(res.reason);
                 end
             catch ME
                 fprintf(2, 'ERROR in run %d (%s | %s): %s\n', runIdx, ...
-                        algorithms{a}, environments(e).name, ME.message);
+                        algorithms(a), environments(e).name, ME.message);
                 res = struct('iterations', NaN, 'exec_time', NaN, ...
                              'avg_distance', NaN, 'avg_comm_quality', NaN, ...
                              'jam_points', NaN, 'success', false);
-                outcome = ['error: ' ME.message];
+                outcome = "error: " + string(ME.message);
             end
 
-            data(runIdx, :) = { algorithms{a}, environments(e).name, r, seed, ...
-                                size(environments(e).obs_centers, 1), ...
-                                res.iterations, res.exec_time, ...
-                                res.avg_distance, res.avg_comm_quality, ...
-                                res.jam_points, double(res.success), outcome };
+            allResults.Algorithm(runIdx)      = algorithms(a);
+            allResults.Environment(runIdx)    = string(environments(e).name);
+            allResults.Run(runIdx)            = r;
+            allResults.Seed(runIdx)           = seed;
+            allResults.NumJamAreas(runIdx)    = size(environments(e).obs_centers, 1);
+            allResults.Iterations(runIdx)     = res.iterations;
+            allResults.ExecTime(runIdx)       = res.exec_time;
+            allResults.AvgDistance(runIdx)    = res.avg_distance;
+            allResults.AvgCommQuality(runIdx) = res.avg_comm_quality;
+            allResults.JamPoints(runIdx)      = res.jam_points;
+            allResults.Success(runIdx)        = res.success;
+            allResults.Outcome(runIdx)        = outcome;
+
             runIdx = runIdx + 1;
         end
     end
 end
 
 %% ---- Save every run -------------------------------------------------
-writeCsvTable('results_all_runs.csv', headers, data);
+writetable(allResults, 'results_all_runs.csv');
 fprintf('\nSaved %d runs to results_all_runs.csv\n', totalRuns);
 
 %% ---- Table-2 summary ------------------------------------------------
 metricCols = {'Iterations', 'ExecTime', 'AvgDistance', 'AvgCommQuality', 'JamPoints'};
-colOf = @(name) find(strcmp(headers, name), 1);
 
-sumHeaders = {'Algorithm', 'N'};
+sumVarNames = {'Algorithm', 'N'};
+sumVarTypes = {'string', 'double'};
 for m = 1:numel(metricCols)
-    sumHeaders{end+1} = [metricCols{m} '_mean'];  %#ok<SAGROW>
-    sumHeaders{end+1} = [metricCols{m} '_std'];   %#ok<SAGROW>
+    sumVarNames = [sumVarNames, {[metricCols{m} '_mean'], [metricCols{m} '_std']}]; %#ok<AGROW>
+    sumVarTypes = [sumVarTypes, {'double', 'double'}];                              %#ok<AGROW>
 end
 
-algCol     = colOf('Algorithm');
-successCol = colOf('Success');
-sumData    = cell(numAlgs, numel(sumHeaders));
+summary = table('Size', [numAlgs, numel(sumVarNames)], ...
+    'VariableTypes', sumVarTypes, 'VariableNames', sumVarNames);
 
 for a = 1:numAlgs
-    keep = false(totalRuns, 1);
-    for i = 1:totalRuns
-        keep(i) = strcmp(data{i, algCol}, algorithms{a}) && data{i, successCol} == 1;
-    end
+    rows = allResults(allResults.Algorithm == algorithms(a) & allResults.Success, :);
 
-    sumData{a, 1} = algorithms{a};
+    summary.Algorithm(a) = algorithms(a);
     % N is recorded. Without it, a reader cannot tell how many runs sit
     % behind each mean, or that some algorithms are scored on fewer
     % environments than others because they failed in the rest.
-    sumData{a, 2} = sum(keep);
+    summary.N(a) = height(rows);
 
     for m = 1:numel(metricCols)
-        vals = cell2mat(data(keep, colOf(metricCols{m})));
+        vals = rows.(metricCols{m});
         vals = vals(~isnan(vals));
 
         if isempty(vals)
             mu = NaN; sd = NaN;
         else
             mu = mean(vals);
-            % std(x, 0, 1, 'omitnan'), not std(x, 'omitnan'). std's second
-            % positional argument is the weight w; the nanflag-only form
-            % was not accepted until R2022a and errors before it.
+            % std(x, 0, 1), not std(x, 'omitnan'). std's second positional
+            % argument is the weight w, so the nanflag-only form errors
+            % before R2022a; NaNs are already removed above.
             sd = std(vals, 0, 1);
         end
 
-        sumData{a, 2 + 2*m - 1} = mu;
-        sumData{a, 2 + 2*m}     = sd;
+        summary.([metricCols{m} '_mean'])(a) = mu;
+        summary.([metricCols{m} '_std'])(a)  = sd;
     end
 end
 
-writeCsvTable('results_table2.csv', sumHeaders, sumData);
+writetable(summary, 'results_table2.csv');
 fprintf('Saved per-algorithm summary to results_table2.csv\n');
 
 %% ---- Archive a dated copy -------------------------------------------
@@ -176,27 +179,22 @@ copyfile('results_table2.csv',   fullfile(archive, 'results_table2.csv'));
 
 % Record the environment geometry alongside the numbers. Without it the
 % CSVs cannot be reproduced from what was saved.
-envHeaders = {'Environment', 'ObstacleIndex', 'CenterX', 'CenterY', 'Radius'};
-envData = {};
+envName = strings(0,1); envIdx = []; envX = []; envY = []; envR = [];
 for e = 1:numEnvs
     for m = 1:size(environments(e).obs_centers, 1)
-        envData(end+1, :) = { environments(e).name, m, ...
-                              environments(e).obs_centers(m,1), ...
-                              environments(e).obs_centers(m,2), ...
-                              environments(e).obs_radii(m) };  %#ok<SAGROW>
+        envName(end+1,1) = string(environments(e).name);   %#ok<SAGROW>
+        envIdx(end+1,1)  = m;                              %#ok<SAGROW>
+        envX(end+1,1)    = environments(e).obs_centers(m,1); %#ok<SAGROW>
+        envY(end+1,1)    = environments(e).obs_centers(m,2); %#ok<SAGROW>
+        envR(end+1,1)    = environments(e).obs_radii(m);   %#ok<SAGROW>
     end
 end
-writeCsvTable(fullfile(archive, 'environments.csv'), envHeaders, envData);
+envTable = table(envName, envIdx, envX, envY, envR, 'VariableNames', ...
+                 {'Environment','ObstacleIndex','CenterX','CenterY','Radius'});
+writetable(envTable, fullfile(archive, 'environments.csv'));
 
 fprintf('Archived this sweep to %s\n\n', archive);
 
 %% ---- Report ---------------------------------------------------------
-fprintf('%-26s %4s %12s %12s %12s\n', 'Algorithm', 'N', 'Iterations', 'AvgDist', 'AvgCommQ');
-for a = 1:numAlgs
-    fprintf('%-26s %4d %6.1f+-%-5.1f %6.1f+-%-5.1f %8.4f\n', ...
-            sumData{a,1}, sumData{a,2}, ...
-            sumData{a,3}, sumData{a,4}, ...
-            sumData{a,7}, sumData{a,8}, ...
-            sumData{a,9});
-end
+disp(summary);
 fprintf('\nNext: run compute_and_plot_radar.m\n');

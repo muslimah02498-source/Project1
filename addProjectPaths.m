@@ -9,7 +9,7 @@ function addProjectPaths()
     here = fileparts(mfilename('fullpath'));
     libDir = fullfile(here, 'lib');
 
-    if exist(libDir, 'dir') && isempty(strfind([path, pathsep], [libDir, pathsep]))
+    if exist(libDir, 'dir') && ~contains([path, pathsep], [libDir, pathsep])
         addpath(libDir);
     end
 end
